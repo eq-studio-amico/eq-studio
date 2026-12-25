@@ -33,7 +33,7 @@
 <meta content="yes" name="apple-mobile-web-app-capable"/>
 <meta content="EQ AMICO" name="apple-mobile-web-app-title"/>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
-<link href="style.css" rel="stylesheet"/>
+<link href="style.css?v=b62771d3" rel="stylesheet"/>
 </head>
 <body>
 <header aria-label="נגן" class="player"><button aria-label="הפעלה או כיבוי של ה-EQ" class="power on" id="power" title="הפעלה / כיבוי"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" viewbox="0 0 24 24"><path d="M12 3v9M6.5 6.8a8 8 0 1 0 11 0"></path></svg></button><button aria-label="השיר הקודם" class="btn icon" id="prev"><svg viewbox="0 0 24 24"><path d="M19 4L8 12l11 8zM4 4h3v16H4z"></path></svg></button><button aria-label="נגינה" class="play" id="play"></button><button aria-label="השיר הבא" class="btn icon" id="next"><svg viewbox="0 0 24 24"><path d="M5 4l11 8-11 8zM17 4h3v16h-3z"></path></svg></button><div class="track"><div class="now"><b id="trackName">בחרו שיר</b><span id="time">0:00 / 0:00</span></div><input aria-label="מיקום בשיר" id="seek" max="1000" min="0" type="range" value="0"/></div><button class="btn primary" id="openFile">פתיחת שירים</button><button aria-label="צבעים" class="btn icon" id="colors" title="צבעים"><i></i></button><input accept="audio/*,.mp3,.wav,.flac,.m4a,.aac" hidden="" id="file" multiple="" type="file"/></header><main><nav aria-label="קטגוריות" class="jump" id="jump"></nav><div class="view" id="view"><canvas aria-hidden="true" id="stage"></canvas><section class="cat" data-cat="main"><div class="panel main"><h1 class="panel-title">EQ STUDIO AMICO</h1><div class="status-text"><b id="statusMain">מתחיל…</b><small id="statusSub"></small></div><div hidden="" id="statusActions"></div><label class="vol">ווליום <input id="volume" max="100" min="0" type="range" value="100"/> <b id="volV">100</b></label><select id="preset" title="פריסטים"></select><div class="pair"><button class="btn ghost" id="savePreset">שמור פריסט</button><button class="btn ghost" disabled="" id="delPreset">מחק</button></div><form hidden="" id="presetForm"><input aria-label="שם לפריסט" autocomplete="off" id="presetName" maxlength="40" placeholder="שם לפריסט"/><button class="btn primary">שמירה</button></form><div class="pair"><button class="btn" id="bypass" title="השוואה מול המקור · קיצור: B">השוואה למקור</button><button class="btn ghost" id="reset">איפוס</button></div><div class="pair"><button aria-pressed="false" class="btn" id="loop">חזרה</button><button class="btn" id="demo">קטע לדוגמה</button></div><div class="queue" hidden="" id="queue"></div></div><div aria-hidden="true" class="panel disc"><canvas id="ring"></canvas></div><div class="panel auto">
@@ -180,11 +180,11 @@
 <div class="drop" id="drop">שחררו כאן את השיר</div>
 <div id="sources" class="sheet" role="dialog" aria-modal="true" aria-label="מאיפה לנגן" hidden></div>
 <audio crossorigin="anonymous" id="audio" preload="metadata"></audio>
-<script src="dsp.js"></script>
-<script src="theme.js"></script>
-<script src="sources.js"></script>
-<script src="host.js"></script>
-<script src="app.js"></script>
-<script src="visual.js"></script>
+<script src="dsp.js?v=b62771d3"></script>
+<script src="theme.js?v=b62771d3"></script>
+<script src="sources.js?v=b62771d3"></script>
+<script src="host.js?v=b62771d3"></script>
+<script src="app.js?v=b62771d3"></script>
+<script src="visual.js?v=b62771d3"></script>
 </body>
 </html>
