@@ -27,7 +27,7 @@ engine.catch(e => setStatus('error', 'רעננו את הדף ונסו שוב (' 
 // ---------- audio ----------
 function onEngine(m) {
   if (m.t === 'nat') tell({ ...m.d, status: shown() });
-  else if (m.t === 'pos') { if (song && !song.media) pos = m.pos; }
+  else if (m.t === 'pos') { if (song && !song.media && !song.live) pos = m.pos; }
   else if (m.t === 'ended') { if (song && !song.media) ended(); }
 }
 async function build() {
@@ -68,62 +68,90 @@ function pushState() {
 }
 
 // ---------- songs ----------
-const NAME = /\.(mp3|wav|flac|m4a|aac|ogg|opus|aif|aiff|mp4)$/i, clean = f => f.name.replace(/\.[^.]+$/, '');
+const NAME = /\.(mp3|wav|flac|m4a|aac|ogg|opus|aif|aiff|mp4)$/i, clean = f => f.url ? f.name : f.name.replace(/\.[^.]+$/, '');
 function add(files) {
   const ok = [...files].filter(f => f.type.startsWith('audio') || NAME.test(f.name));
   if (!ok.length) { if (files.length) toast('זה לא קובץ שמע'); return; }
+  if (list.some(f => f.url)) list = [];
   const first = list.length; list.push(...ok); audio(); load(first);
 }
 function showList() {
   const q = el('queue'); q.hidden = list.length < 2; q.textContent = '';
-  list.forEach((f, i) => { const b = document.createElement('button'); b.className = 'btn' + (i === at ? ' active' : ''); b.textContent = clean(f); b.addEventListener('click', () => { audio(); load(i); }); q.appendChild(b); });
+  list.forEach((f, i) => { const b = document.createElement('button'); b.className = 'btn' + (i === at ? ' active' : ''); b.textContent = clean(f) + (f.by ? ' · ' + f.by : ''); b.addEventListener('click', () => { audio(); load(i); }); q.appendChild(b); });
 }
 function useBuffer(buf) {
   const L = buf.getChannelData(0).slice(), R = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : L.slice(), on = EQDSP.onsets(L, R);
   song = { dur: buf.duration, media: false }; pos = 0;
   send({ t: 'load', L, R, on }, [L.buffer, R.buffer, on.buffer]);
 }
+async function download(f, id) {
+  const r = await fetch(f.url); if (!r.ok) throw new Error(r.status);
+  const all = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (id !== loadId) { rd.cancel(); throw 0; } if (done) break; parts.push(value); got += value.length; if (got > 8e7) { rd.cancel(); throw 0; }
+    say('טוען' + (all ? ' ' + Math.round(got / all * 100) + '%' : '') + ': ' + clean(f)); }
+  const b = new Uint8Array(got); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; } return b.buffer;
+}
+// ---------- live sound of another browser tab (computers with Chrome or Edge) ----------
+let live = null;
+function dropLive() { if (!live) return; const l = live; live = null; l.stream.getTracks().forEach(t => t.stop()); l.src.disconnect(); }
+async function startLive(stream, name) {
+  const id = ++loadId; stop(false); dropLive(); at = -1; list = []; showList(); say('מתחבר…');
+  try { await audio(); } catch (_) { stream.getTracks().forEach(t => t.stop()); return; }
+  if (id !== loadId) { stream.getTracks().forEach(t => t.stop()); return; }
+  live = { stream, src: ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())) };
+  song = { dur: 0, live: true }; pos = 0; send({ t: 'ext', on: true, play: true, fresh: true }); say(name + ' · סאונד חי');
+  stream.getAudioTracks()[0].addEventListener('ended', () => { if (live && live.stream === stream) { stop(); dropLive(); song = null; say('החיבור ל-' + name + ' נותק'); } });
+  play();
+}
+
 async function load(i) {
   const f = list[i]; if (!f) return;
-  const id = ++loadId; stop(false); at = i; showList(); if (demoLoop) setLoop(false); say('טוען: ' + clean(f));
+  const id = ++loadId; stop(false); dropLive(); at = i; showList(); if (demoLoop) setLoop(false); say('טוען: ' + clean(f));
   try { await audio(); } catch (_) { return; }
   if (id !== loadId) return;
-  if (media.src) URL.revokeObjectURL(media.src);
-  media.src = URL.createObjectURL(f);
-  const dur = await new Promise(r => { media.onloadedmetadata = () => r(media.duration); media.onerror = () => r(0); setTimeout(() => r(0), 4000); });
+  if (media.src.startsWith('blob:')) URL.revokeObjectURL(media.src);
+  let data = null, dur = f.dur || 0;
+  if (f.url) {                                             // a song from an open catalogue
+    if (dur <= LONG) try { data = await download(f, id); } catch (_) {}
+    if (id !== loadId) return;
+    if (!data) media.src = f.url;                          // long, or the download failed: play it as it arrives
+  } else media.src = URL.createObjectURL(f);
+  if (!data) dur = await new Promise(r => { media.onloadedmetadata = () => r(media.duration); media.onerror = () => r(0); setTimeout(() => r(0), f.url ? 12000 : 4000); });
   if (id !== loadId) return;
   try {
-    if (dur > LONG || (!dur && f.size > 6e7)) throw 0;
-    const buf = await ctx.decodeAudioData(await f.arrayBuffer()); if (id !== loadId) return;
+    if (!data && (f.url || dur > LONG || (!dur && f.size > 6e7))) throw 0;
+    const buf = await ctx.decodeAudioData(data || await f.arrayBuffer()); if (id !== loadId) return;
     useBuffer(buf);
   } catch (_) {
     if (id !== loadId) return;
-    if (!dur) { song = null; say('אי אפשר לקרוא את ' + clean(f) + '. נסו MP3 או WAV'); return; }
+    if (!dur || (f.url && data)) { song = null; say(f.url ? 'השיר לא נטען: ' + clean(f) : 'אי אפשר לקרוא את ' + clean(f) + '. נסו MP3 או WAV'); return; }
     if (!mediaNode) { mediaNode = ctx.createMediaElementSource(media); mediaNode.connect(node); }
     song = { dur, media: true }; pos = 0; send({ t: 'ext', on: true, play: false, fresh: true });
   }
-  say(clean(f)); play();
+  say(clean(f) + (f.by ? ' · ' + f.by : '')); play();
 }
 const ICON = { play: '<svg viewBox="0 0 24 24"><path d="M7 3l14 9-14 9z"/></svg>', pause: '<svg viewBox="0 0 24 24"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>' };
 function mark(v) { playing = v; el('play').innerHTML = v ? ICON.pause : ICON.play; el('play').setAttribute('aria-label', v ? 'השהיה' : 'נגינה'); }
 function stop(sleep = true) {
-  media.pause(); if (send) send(song && song.media ? { t: 'ext', on: true, play: false } : { t: 'pause' }); mark(false);
+  media.pause(); if (live) try { live.src.disconnect(); } catch (_) {}
+  if (send) send(song && (song.media || song.live) ? { t: 'ext', on: true, play: false } : { t: 'pause' }); mark(false);
   clearTimeout(sleepT); if (sleep && ctx) sleepT = setTimeout(() => { if (!playing) ctx.suspend(); }, 4000);      // let echoes ring out, then save battery
 }
 async function play() {
   try { await audio(); } catch (_) { return; } if (!song) return;
   pushState();
-  if (song.media) { try { await media.play(); } catch (_) { toast('לחצו שוב על נגינה'); return; } send({ t: 'ext', on: true, play: true }); } else send({ t: 'play' });
+  if (song.live) { live.src.connect(node); send({ t: 'ext', on: true, play: true }); }
+  else if (song.media) { try { await media.play(); } catch (_) { toast('לחצו שוב על נגינה'); return; } send({ t: 'ext', on: true, play: true }); } else send({ t: 'play' });
   mark(true);
 }
-function toggle() { if (!song) { el('file').click(); return; } playing ? stop() : play(); }
+function toggle() { if (!song) { window.eqSources.open(); return; } playing ? stop() : play(); }
 function ended() { mark(false); pos = 0; if (at >= 0 && at < list.length - 1) load(at + 1); else stop(); }
-function seek(p) { if (!song) return; p = Math.max(0, Math.min(song.dur - .05, p)); pos = p; if (song.media) media.currentTime = p; else send({ t: 'seek', pos: p }); }
+function seek(p) { if (!song || song.live) return; p = Math.max(0, Math.min(song.dur - .05, p)); pos = p; if (song.media) media.currentTime = p; else send({ t: 'seek', pos: p }); }
 media.addEventListener('ended', () => { if (song && song.media) ended(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing && ctx && ctx.state !== 'running') ctx.resume(); });
 
 async function demo() {                                    // a short beat made on the spot
-  const id = ++loadId; stop(false); say('מכין קטע…'); try { await audio(); } catch (_) { return; } if (id !== loadId) return;
+  const id = ++loadId; stop(false); dropLive(); say('מכין קטע…'); try { await audio(); } catch (_) { return; } if (id !== loadId) return;
   const sr = ctx.sampleRate, beat = 60 / 92, bars = 8, n = Math.round(sr * beat * 4 * bars), b = ctx.createBuffer(2, n, sr), L = b.getChannelData(0), R = b.getChannelData(1), TAU = Math.PI * 2, hz = m => 440 * Math.pow(2, (m - 69) / 12);
   const put = (t, len, f, pan = 0) => { const a = Math.round(t * sr), m = Math.min(n - a, Math.round(len * sr)); for (let i = 0; i < m; i++) { const v = f(i / sr); L[a + i] += v * (1 - pan); R[a + i] += v * (1 + pan); } };
   const chords = [[57, 60, 64, 67], [53, 57, 60, 64], [48, 55, 60, 64], [55, 59, 62, 69]], lead = [76, 72, 79, 74, 76, 81, 79, 72];
@@ -142,7 +170,8 @@ function setLoop(v) { loop = v; demoLoop = false; el('loop').setAttribute('aria-
 
 // ---------- what app.js talks to ----------
 window.eqHost = {
-  toggle,
+  toggle, live: startLive, files: () => el('file').click(),
+  remote(songs, i) { audio(); list = songs; load(i); },      // call from a tap
   postMessage(m) {
     if (m.type === 'state') { state = m.state; bypass = m.bypass; pushState(); tell({ status: shown(), error }); }
     else if (m.type === 'store') try { localStorage.setItem('mac.' + m.key, m.value); } catch (_) {}
@@ -150,7 +179,7 @@ window.eqHost = {
 };
 
 // ---------- buttons ----------
-el('openFile').addEventListener('click', () => el('file').click());
+el('openFile').addEventListener('click', () => window.eqSources.open());
 el('file').addEventListener('change', e => { add(e.target.files); e.target.value = ''; });
 el('play').addEventListener('click', toggle); el('demo').addEventListener('click', demo);
 el('loop').addEventListener('click', () => setLoop(!loop));
@@ -164,7 +193,7 @@ addEventListener('drop', e => { e.preventDefault(); el('drop').classList.remove(
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 setInterval(() => {
   if (seeking) return; if (song && song.media) pos = media.currentTime;
-  el('time').textContent = clock(pos) + ' / ' + clock(song ? song.dur : 0); el('seek').value = song ? pos / song.dur * 1000 : 0;
+  el('time').textContent = song && song.live ? 'חי' : clock(pos) + ' / ' + clock(song ? song.dur : 0); el('seek').value = song && song.dur ? pos / song.dur * 1000 : 0; el('seek').disabled = !!(song && song.live);
 }, 200);
 // ---------- categories: one fills the screen at a time ----------
 const CATS = [['main', 'ראשי'], ['eq', 'אקולייזר'], ['bass', 'בס'], ['voice', 'קול'], ['loud', 'עוצמה'], ['fx', 'אפקטים'], ['space', 'מרחב'], ['theme', 'צבעים']];
