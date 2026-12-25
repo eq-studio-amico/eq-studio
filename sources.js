@@ -18,18 +18,51 @@ const CAT = {
       return (j.data || []).filter(t => t.is_streamable !== false && !t.is_stream_gated && (!t.access || t.access.stream)).slice(0, 40).map(t => ({
         name: t.title, by: t.user && t.user.name, dur: t.duration, img: t.artwork && t.artwork['150x150'], url: 'https://api.audius.co/v1/tracks/' + encodeURIComponent(t.id) + '/stream?app_name=' + APP }));
     } },
-  archive: { name: 'Internet Archive', hint: 'אמן, סגנון או כלי נגינה', first: 'אלבומים חופשיים',
-    async find(q) {                                        // free net-label releases: search gives albums, a tap opens the album's songs
-      const words = (q || '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
-      const j = await get('https://archive.org/advancedsearch.php?q=' + encodeURIComponent('mediatype:audio AND collection:netlabels' + (words ? ' AND (' + words + ')' : '')) + '&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=' + encodeURIComponent('downloads desc') + '&rows=30&output=json');
-      return j.response.docs.map(d => ({ name: d.title || d.identifier, by: [].concat(d.creator || []).join(', '), album: d.identifier, img: 'https://archive.org/services/img/' + encodeURIComponent(d.identifier) }));
-    },
-    async songs(a) {
-      const j = await get('https://archive.org/metadata/' + encodeURIComponent(a.album)), sec = l => String(l || 0).split(':').reduce((s, x) => s * 60 + +x, 0), seen = new Set();
-      return (j.files || []).filter(f => /\.mp3$/i.test(f.name)).filter(f => { const k = f.title || f.name.replace(/(_vbr|_64kb)?\.mp3$/i, ''); return !seen.has(k) && seen.add(k); }).map(f => ({
-        name: f.title || f.name.replace(/\.mp3$/i, ''), by: f.creator || f.artist || a.by, dur: sec(f.length), img: a.img, url: 'https://archive.org/download/' + encodeURIComponent(a.album) + '/' + f.name.split('/').map(encodeURIComponent).join('/') }));
+  radio: { name: 'רדיו חי', hint: 'שם תחנה או סגנון, אפשר באנגלית', first: 'תחנות מישראל', wait: 'בודק אילו תחנות עובדות עכשיו…',
+    async find(q) {                                        // only stations whose sound the browser lets the page process
+      const he = { 'גלגלצ': 'galgalatz', 'גלצ': 'galatz', 'גימל': 'gimel', 'רשת ב': 'kan bet', 'כאן ב': 'kan bet', 'רדיוס': '100fm', 'אקו': 'eco99' }, k = Object.keys(he).find(x => (q || '').replace(/["״׳']/g, '').includes(x)), w = k ? he[k] : q;
+      const base = '&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=36', ask = p => first(HOSTS.map(h => () => get('https://' + h + '/json/stations/search?' + p + base)));
+      let l = await ask(w ? 'name=' + encodeURIComponent(w) : 'countrycode=IL');
+      if (w && l.length < 8) l = l.concat(await ask('tag=' + encodeURIComponent(w.toLowerCase())));
+      const seen = new Set(), key = t => t.name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      l = l.filter(t => !t.hls && /^https:/.test(t.url_resolved) && !seen.has(t.url_resolved) && seen.add(t.url_resolved));
+      const ok = await Promise.all(l.slice(0, 30).map(t => open2(t.url_resolved)));
+      const names = new Set(); l = l.filter((t, i) => ok[i] && !names.has(key(t)) && names.add(key(t)));
+      return l.map(t => ({ name: t.name.replace(/\s+/g, ' ').trim(), by: [t.country === 'Israel' ? '' : t.country, (t.tags || '').split(',').slice(0, 2).join(', ')].filter(Boolean).join(' · '), img: /^https:/.test(t.favicon) ? t.favicon : '', live: true, url: t.url_resolved }));
+    } },
+  jamendo: { name: 'Jamendo', hint: 'סגנון או שיר, באנגלית', first: 'פופ',
+    async find(q) {
+      const j = await get('https://api.openverse.org/v1/audio/?source=jamendo&category=music&page_size=20&q=' + encodeURIComponent(q || 'pop'));
+      return j.results.map(t => ({ name: t.title, by: t.creator + ' · CC ' + String(t.license).toUpperCase(), dur: t.duration / 1000, img: t.thumbnail, url: t.url }));
+    } },
+  hearthis: { name: 'hearthis.at', hint: 'סטים, DJ או סגנון', first: 'פופולרי עכשיו',
+    async find(q) {
+      const j = await get('https://api-v2.hearthis.at/' + (q ? 'search?t=' + encodeURIComponent(q) + '&' : 'feed/?type=popular&') + 'page=1&count=20');
+      return (Array.isArray(j) ? j : []).filter(t => t.stream_url).map(t => ({ name: t.title, by: t.user && t.user.username, dur: +t.duration, img: t.artwork_url || t.thumb, url: t.stream_url }));
+    } },
+  archive: { name: 'Internet Archive', hint: 'אמן, סגנון או כלי נגינה', first: 'אלבומים חופשיים', find: q => albums('mediatype:audio AND collection:netlabels', q), songs },
+  concerts: { name: 'הופעות חיות', hint: 'שם להקה, באנגלית', first: 'הכי מואזנות', find: q => albums('mediatype:etree AND format:"VBR MP3"', q), songs },
+  classical: { name: 'מוזיקה קלאסית', hint: 'מלחין או יצירה, באנגלית', first: 'בטהובן',
+    async find(q) {
+      const j = await get('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=30&prop=videoinfo&viprop=derivatives%7Cextmetadata%7Csize&gsrsearch=' + encodeURIComponent('filetype:audio ' + (q || 'Beethoven sonata')));
+      const strip = h => new DOMParser().parseFromString(h || '', 'text/html').body.textContent.trim().replace(/\s+/g, ' ');
+      return Object.values((j.query || {}).pages || {}).sort((a, b) => a.index - b.index).map(p => { const v = (p.videoinfo || [])[0] || {}, d = (v.derivatives || []).find(d => /mpeg/.test(d.type)), m = v.extmetadata || {};
+        return d && v.duration > 20 && { name: p.title.replace(/^[^:]+:/, '').replace(/\.\w+$/, '').replace(/_/g, ' '), by: [strip(m.Artist && m.Artist.value).slice(0, 60), strip(m.LicenseShortName && m.LicenseShortName.value)].filter(Boolean).join(' · '), dur: v.duration, url: d.src }; }).filter(Boolean);
     } },
 };
+const HOSTS = ['de1.api.radio-browser.info', 'de2.api.radio-browser.info', 'fi1.api.radio-browser.info'];
+async function first(tries) { let e; for (const t of tries) try { return await t(); } catch (x) { e = x; } throw e; }
+async function open2(u) { const c = new AbortController(), t = setTimeout(() => c.abort(), 5000); try { const r = await fetch(u, { signal: c.signal }); return r.ok && /audio/.test(r.headers.get('content-type') || ''); } catch (_) { return false; } finally { clearTimeout(t); c.abort(); } }
+async function albums(where, q) {                          // search gives albums, a tap opens the album's songs
+  const words = (q || '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
+  const j = await get('https://archive.org/advancedsearch.php?q=' + encodeURIComponent(where + (words ? ' AND (' + words + ')' : '')) + '&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=' + encodeURIComponent('downloads desc') + '&rows=30&output=json');
+  return j.response.docs.map(d => ({ name: d.title || d.identifier, by: [].concat(d.creator || []).join(', '), album: d.identifier, img: 'https://archive.org/services/img/' + encodeURIComponent(d.identifier) }));
+}
+async function songs(a) {
+  const j = await get('https://archive.org/metadata/' + encodeURIComponent(a.album)), sec = l => String(l || 0).split(':').reduce((s, x) => s * 60 + +x, 0), seen = new Set();
+  return (j.files || []).filter(f => /\.mp3$/i.test(f.name)).filter(f => { const k = f.title || f.name.replace(/(_vbr|_64kb)?\.mp3$/i, ''); return !seen.has(k) && seen.add(k); }).map(f => ({
+    name: f.title || f.name.replace(/\.mp3$/i, ''), by: f.creator || f.artist || a.by, dur: sec(f.length), img: a.img, url: 'https://archive.org/download/' + encodeURIComponent(a.album) + '/' + f.name.split('/').map(encodeURIComponent).join('/') }));
+}
 
 // ---------- screens ----------
 function screen(title, onback, ...kids) {
@@ -40,32 +73,32 @@ function close() { run++; box.hidden = true; }
 const tile = (name, sub, fn, good) => mk('button', { className: good ? 'good' : '', onclick: fn }, mk('b', {}, name), mk('small', {}, sub));
 function open() {
   screen('מאיפה לנגן?', null,
-    mk('h3', {}, 'האקולייזר משפיע על הסאונד'),
-    mk('div', { className: 'tiles' }, tile('קבצים מהמכשיר', 'גם iCloud, Drive ו-Dropbox', () => { close(); window.eqHost.files(); }, true), tile('Audius', 'חיפוש שירים והאזנה', () => search('audius'), true), tile('Internet Archive', 'אלבומים חופשיים', () => search('archive'), true)),
+    mk('h3', {}, 'האקולייזר עובד כאן, גם בטלפון'),
+    mk('div', { className: 'tiles' }, tile('קבצים מהמכשיר', 'גם iCloud, Drive ו-Dropbox', () => { close(); window.eqHost.files(); }, true), tile('רדיו חי', 'גלגלצ, כאן גימל ועוד', () => search('radio'), true), tile('Audius', 'חיפוש שירים', () => search('audius'), true), tile('Jamendo', 'אמנים עצמאיים', () => search('jamendo'), true), tile('hearthis.at', 'סטים ו-DJ', () => search('hearthis'), true), tile('הופעות חיות', 'הקלטות של להקות', () => search('concerts'), true), tile('מוזיקה קלאסית', 'Wikimedia Commons', () => search('classical'), true), tile('Internet Archive', 'אלבומים חופשיים', () => search('archive'), true)),
     mk('h3', {}, 'אפליקציות מוזיקה ', mk('small', {}, canTab ? 'דרך לשונית בדפדפן' : 'האקולייזר משפיע עליהן רק במחשב')),
     mk('div', { className: 'tiles' }, ...TABS.map(([n, u]) => tile(n, canTab ? 'חיבור הלשונית' : 'רק במחשב', () => service(n, u)))));
 }
 function search(id, q = '') {
   const c = CAT[id], input = mk('input', { type: 'search', placeholder: c.hint, value: q, 'aria-label': 'חיפוש ב-' + c.name, enterkeyhint: 'search' }), hits = mk('div', { className: 'hits' }), title = mk('h3', {}, q ? 'תוצאות' : c.first);
   screen(c.name, open, mk('form', { className: 'find', onsubmit: e => { e.preventDefault(); input.blur(); search(id, input.value.trim()); } }, input, mk('button', { className: 'btn primary' }, 'חיפוש')), title, hits);
-  fill(hits, () => c.find(q), (songs, i) => songs[i].album ? album(id, songs[i], q) : pick(songs, i));
+  fill(hits, () => c.find(q), (songs, i) => songs[i].album ? album(id, songs[i], q) : pick(songs, i), c.wait);
 }
 function album(id, a, q) { const hits = mk('div', { className: 'hits' }); screen(a.name, () => search(id, q), hits); fill(hits, () => CAT[id].songs(a), pick); }
 function pick(songs, i) { close(); window.eqHost.remote(songs, i); }
-async function fill(hits, load, tap) {
-  const me = run; hits.replaceChildren(mk('p', {}, 'טוען…'));
+async function fill(hits, load, tap, wait) {
+  const me = run; hits.replaceChildren(mk('p', {}, wait || 'טוען…'));
   try {
     const songs = await load(); if (me !== run) return;
     if (!songs.length) { hits.replaceChildren(mk('p', {}, 'לא נמצא כלום. נסו מילה אחרת, אפשר גם באנגלית.')); return; }
     hits.replaceChildren(...songs.map((s, i) => { const pic = s.img ? mk('img', { src: s.img, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(mk('i')) }) : mk('i');
-      return mk('button', { onclick: () => tap(songs, i) }, pic, mk('span', {}, mk('b', {}, s.name), mk('small', {}, s.by || '')), mk('time', {}, time(s.dur))); }));
+      return mk('button', { onclick: () => tap(songs, i) }, pic, mk('span', {}, mk('b', {}, s.name), mk('small', {}, s.by || '')), mk('time', {}, s.live ? 'חי' : time(s.dur))); }));
   } catch (_) { if (me === run) hits.replaceChildren(mk('p', {}, 'החיפוש לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.')); }
 }
 function service(name, url) {
   if (!canTab) {
     screen(name, open, mk('p', {}, `${name} לא נותנת לאתרים אחרים לגעת בסאונד שלה, ובטלפון גם אי אפשר לחבר אפליקציה אחת לאחרת. לכן האקולייזר לא יכול להשפיע עליה כאן.`),
-      mk('p', {}, 'במחשב זה אפשרי: פתחו את האתר הזה ב-Chrome או ב-Edge, ומשם אפשר לחבר את הלשונית של ' + name + '.'), mk('p', {}, 'בטלפון אפשר לחפש את השיר ב-Audius, או לפתוח קובץ שיר שיש לכם.'),
-      mk('div', { className: 'acts' }, mk('button', { className: 'btn primary', onclick: () => search('audius') }, 'חיפוש ב-Audius'), mk('button', { className: 'btn', onclick: () => { close(); window.eqHost.files(); } }, 'קובץ מהמכשיר')));
+      mk('p', {}, 'במחשב זה אפשרי: פתחו את האתר הזה ב-Chrome או ב-Edge, ומשם אפשר לחבר את הלשונית של ' + name + '.'), mk('p', {}, 'בטלפון אפשר לשמוע להיטים ברדיו החי, לחפש שיר ב-Audius, או לפתוח קובץ שיר שיש לכם.'),
+      mk('div', { className: 'acts' }, mk('button', { className: 'btn primary', onclick: () => search('radio') }, 'רדיו חי'), mk('button', { className: 'btn', onclick: () => search('audius') }, 'חיפוש ב-Audius'), mk('button', { className: 'btn', onclick: () => { close(); window.eqHost.files(); } }, 'קובץ מהמכשיר')));
     return;
   }
   screen(name, open, mk('ol', { className: 'steps' }, mk('li', {}, `פתחו את ${name} בלשונית חדשה והפעילו שיר.`), mk('li', {}, 'חזרו לכאן ולחצו על "חיבור הסאונד".'), mk('li', {}, `בחלון של הדפדפן בחרו את הלשונית של ${name}, ודאו ששיתוף השמע של הלשונית מופעל, ואשרו.`)),

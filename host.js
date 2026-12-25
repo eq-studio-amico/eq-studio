@@ -62,7 +62,7 @@ function audio() {                                         // call from a tap: p
 function pushState() {
   if (!send || !state) return;
   send({ t: 'state', state, bypass });
-  const f = state.fx || {}, plain = bypass || state.power === false, rate = plain ? 1 : f.speed || 1;
+  const f = state.fx || {}, plain = bypass || state.power === false, rate = plain || (song && song.live) ? 1 : f.speed || 1;
   send({ t: 'set', rate, semi: plain ? 0 : f.pitch || 0, loop });
   media.loop = loop; media.playbackRate = rate; media.preservesPitch = media.webkitPreservesPitch = false;
 }
@@ -110,6 +110,15 @@ async function load(i) {
   try { await audio(); } catch (_) { return; }
   if (id !== loadId) return;
   if (media.src.startsWith('blob:')) URL.revokeObjectURL(media.src);
+  if (f.live) {                                            // a radio station: plays as it arrives, no length
+    media.src = f.url; media.playbackRate = 1; song = { dur: 0, live: true, radio: true }; pos = 0;
+    if (!mediaNode) { mediaNode = ctx.createMediaElementSource(media); mediaNode.connect(node); }
+    send({ t: 'ext', on: true, play: false, fresh: true });
+    const ok = await new Promise(r => { media.oncanplay = () => r(true); media.onerror = () => r(false); media.onloadedmetadata = null; media.load(); setTimeout(() => r(false), 12000); });
+    media.oncanplay = null; if (id !== loadId) return;
+    if (!ok) { song = null; say('התחנה לא נטענה: ' + clean(f)); return; }
+    say(clean(f) + ' · שידור חי'); play(); return;
+  }
   let data = null, dur = f.dur || 0;
   if (f.url) {                                             // a song from an open catalogue
     if (dur <= LONG) try { data = await download(f, id); } catch (_) {}
@@ -132,7 +141,9 @@ async function load(i) {
 }
 const ICON = { play: '<svg viewBox="0 0 24 24"><path d="M7 3l14 9-14 9z"/></svg>', pause: '<svg viewBox="0 0 24 24"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>' };
 function mark(v) { playing = v; el('play').innerHTML = v ? ICON.pause : ICON.play; el('play').setAttribute('aria-label', v ? 'השהיה' : 'נגינה'); }
+let radioStale = false;                                    // after a pause a station goes on from now, not from where it stopped
 function stop(sleep = true) {
+  radioStale = sleep && !!(song && song.radio);
   media.pause(); if (live) try { live.src.disconnect(); } catch (_) {}
   if (send) send(song && (song.media || song.live) ? { t: 'ext', on: true, play: false } : { t: 'pause' }); mark(false);
   clearTimeout(sleepT); if (sleep && ctx) sleepT = setTimeout(() => { if (!playing) ctx.suspend(); }, 4000);      // let echoes ring out, then save battery
@@ -140,7 +151,8 @@ function stop(sleep = true) {
 async function play() {
   try { await audio(); } catch (_) { return; } if (!song) return;
   pushState();
-  if (song.live) { live.src.connect(node); send({ t: 'ext', on: true, play: true }); }
+  if (song.radio) { if (radioStale) media.load(); radioStale = false; try { await media.play(); } catch (_) { toast('לחצו שוב על נגינה'); return; } send({ t: 'ext', on: true, play: true }); }
+  else if (song.live) { live.src.connect(node); send({ t: 'ext', on: true, play: true }); }
   else if (song.media) { try { await media.play(); } catch (_) { toast('לחצו שוב על נגינה'); return; } send({ t: 'ext', on: true, play: true }); } else send({ t: 'play' });
   mark(true);
 }
