@@ -18,6 +18,15 @@ const CAT = {
       return (j.data || []).filter(t => t.is_streamable !== false && !t.is_stream_gated && (!t.access || t.access.stream)).slice(0, 40).map(t => ({
         name: t.title, by: t.user && t.user.name, dur: t.duration, img: t.artwork && t.artwork['150x150'], url: 'https://api.audius.co/v1/tracks/' + encodeURIComponent(t.id) + '/stream?app_name=' + APP }));
     } },
+  artists: { name: 'אמנים מפורסמים', hint: 'שם אמן, בעברית או באנגלית', first: 'תחנה לכל אמן, רק השירים שלו', wait: 'מחפש תחנות…',
+    async find(q) {                                        // stations that play one artist around the clock
+      const all = await artistList(), k = flat(HEB[flat(q)] || q || ''); if (!k) return all;
+      const own = all.filter(a => flat(a.name).includes(k)); if (own.length) return own;
+      if (/[\u0590-\u05ff]/.test(k)) return [];
+      const l = (await radioApi('name=' + encodeURIComponent(HEB[flat(q)] || q) + '&limit=20')).filter(t => ARTIST_HOSTS.test(t.url_resolved) && flat(t.name).includes(k)), ok = await Promise.all(l.map(t => open2(t.url_resolved)));
+      return l.filter((t, i) => ok[i]).map(t => ({ name: t.name.trim(), by: 'שידור רצוף', img: https(t.favicon), live: true, url: t.url_resolved }));
+    },
+    none: q => [mk('p', {}, `לא מצאתי תחנה שמנגנת רק את "${q}". אפשר לשמוע להיטים ברדיו החי, או לפתוח קובץ שיר שיש לכם.`), mk('div', { className: 'acts' }, mk('button', { className: 'btn primary', onclick: () => search('radio') }, 'רדיו חי'), mk('button', { className: 'btn', onclick: () => search('audius', q) }, 'חיפוש ב-Audius'))] },
   radio: { name: 'רדיו חי', hint: 'שם תחנה או סגנון, אפשר באנגלית', first: 'תחנות מישראל', wait: 'בודק אילו תחנות עובדות עכשיו…',
     async find(q) {                                        // only stations whose sound the browser lets the page process
       const he = { 'גלגלצ': 'galgalatz', 'גלצ': 'galatz', 'גימל': 'gimel', 'רשת ב': 'kan bet', 'כאן ב': 'kan bet', 'רדיוס': '100fm', 'אקו': 'eco99' }, k = Object.keys(he).find(x => (q || '').replace(/["״׳']/g, '').includes(x)), w = k ? he[k] : q;
@@ -50,6 +59,22 @@ const CAT = {
         return d && v.duration > 20 && { name: p.title.replace(/^[^:]+:/, '').replace(/\.\w+$/, '').replace(/_/g, ' '), by: [strip(m.Artist && m.Artist.value).slice(0, 60), strip(m.LicenseShortName && m.LicenseShortName.value)].filter(Boolean).join(' · '), dur: v.duration, url: d.src }; }).filter(Boolean);
     } },
 };
+const flat = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]/gu, '').replace(/^the(?=.{4})/, '');
+const https = u => /^https:/.test(u || '') ? u : '';
+const ARTIST_HOSTS = /^https:\/\/([\w-]+\.)*(exclusive\.radio|mystreaming\.net|nrjaudio\.fm|gpmradio\.ru|streambase\.ch|laut\.fm|181fm\.com|bigfm\.de|regenbogen\.de|radiobob\.de|unitedradio\.it)[:/]/;
+const HEB = Object.fromEntries(Object.entries({ 'טיילור סוויפט': 'Taylor Swift', 'אמינם': 'Eminem', 'מייקל גקסון': 'Michael Jackson', 'קווין': 'Queen', 'ביטלס': 'Beatles', 'הביטלס': 'Beatles', 'החיפושיות': 'Beatles', 'ריהאנה': 'Rihanna', 'קולדפליי': 'Coldplay', 'מטאליקה': 'Metallica', 'ברונו מארס': 'Bruno Mars', 'אד שירן': 'Ed Sheeran', 'אדל': 'Adele', 'ביונסה': 'Beyonce', 'הוויקנד': 'The Weeknd', 'דה וויקנד': 'The Weeknd', 'בוב מארלי': 'Bob Marley', 'אבבא': 'ABBA', 'לינקין פארק': 'Linkin Park', 'מדונה': 'Madonna', 'פינק פלויד': 'Pink Floyd', 'טופאק': '2Pac', 'שאקירה': 'Shakira', 'באד באני': 'Bad Bunny', 'גרין דיי': 'Green Day', 'רדיוהד': 'Radiohead', 'דפש מוד': 'Depeche Mode', 'לד זפלין': 'Led Zeppelin', 'פרנק סינטרה': 'Frank Sinatra', 'איירון מיידן': 'Iron Maiden', 'הדלתות': 'The Doors', 'אלביס': 'Elvis', 'אלטון גון': 'Elton John', 'דרייק': 'Drake', 'גסטין ביבר': 'Justin Bieber', 'ליידי גאגא': 'Lady Gaga', 'קייטי פרי': 'Katy Perry', 'מארון 5': 'Maroon 5', 'נירוונה': 'Nirvana', 'גאנז אנד רוזס': "Guns N' Roses", 'רולינג סטונס': 'Rolling Stones', 'דיוויד גטה': 'David Guetta', 'אווריל לאבין': 'Avril Lavigne', 'סיה': 'Sia', 'דואה ליפה': 'Dua Lipa', 'פינק': 'P!nk', 'בילי אייליש': 'Billie Eilish', 'ביטיאס': 'BTS', 'יוטו': 'U2', 'בון גובי': 'Bon Jovi', 'סטינג': 'Sting', 'פרינס': 'Prince', 'בריטני ספירס': 'Britney Spears', 'סלין דיון': 'Celine Dion', 'ויטני יוסטון': 'Whitney Houston' }).map(([a, b]) => [flat(a), b]));
+const radioApi = p => first(HOSTS.map(h => () => get('https://' + h + '/json/stations/search?hidebroken=true&is_https=true&order=clickcount&reverse=true&' + p)));
+let artistsNow = null;
+async function artistList() {
+  if (artistsNow) return artistsNow;
+  const seen = new Set(), out = [];
+  for (const t of await radioApi('name=exclusively&limit=500')) {
+    if (t.hls || !/^https:\/\/([\w-]+\.)*(exclusive\.radio|mystreaming\.net)[:/]/.test(t.url_resolved)) continue;
+    const name = t.name.replace(/exclusively|exclusive radio/gi, '').replace(/\(?\b(only )?hits\b( only)?\)?/gi, '').replace(/^[\s+\-–:]+|[\s+\-–:]+$/g, '').replace(/\s+/g, ' '), k = flat(name);
+    if (k.length < 2 || seen.has(k)) continue; seen.add(k); out.push({ name, by: 'רק השירים של האמן, ברצף', img: https(t.favicon), live: true, url: t.url_resolved });
+  }
+  return artistsNow = out;
+}
 const HOSTS = ['de1.api.radio-browser.info', 'de2.api.radio-browser.info', 'fi1.api.radio-browser.info'];
 async function first(tries) { let e; for (const t of tries) try { return await t(); } catch (x) { e = x; } throw e; }
 async function open2(u) { const c = new AbortController(), t = setTimeout(() => c.abort(), 5000); try { const r = await fetch(u, { signal: c.signal }); return r.ok && /audio/.test(r.headers.get('content-type') || ''); } catch (_) { return false; } finally { clearTimeout(t); c.abort(); } }
@@ -74,22 +99,22 @@ const tile = (name, sub, fn, good) => mk('button', { className: good ? 'good' : 
 function open() {
   screen('מאיפה לנגן?', null,
     mk('h3', {}, 'האקולייזר עובד כאן, גם בטלפון'),
-    mk('div', { className: 'tiles' }, tile('קבצים מהמכשיר', 'גם iCloud, Drive ו-Dropbox', () => { close(); window.eqHost.files(); }, true), tile('רדיו חי', 'גלגלצ, כאן גימל ועוד', () => search('radio'), true), tile('Audius', 'חיפוש שירים', () => search('audius'), true), tile('Jamendo', 'אמנים עצמאיים', () => search('jamendo'), true), tile('hearthis.at', 'סטים ו-DJ', () => search('hearthis'), true), tile('הופעות חיות', 'הקלטות של להקות', () => search('concerts'), true), tile('מוזיקה קלאסית', 'Wikimedia Commons', () => search('classical'), true), tile('Internet Archive', 'אלבומים חופשיים', () => search('archive'), true)),
+    mk('div', { className: 'tiles' }, tile('אמנים מפורסמים', 'תחנה לכל אמן', () => search('artists'), true), tile('קבצים מהמכשיר', 'גם iCloud, Drive ו-Dropbox', () => { close(); window.eqHost.files(); }, true), tile('רדיו חי', 'גלגלצ, כאן גימל ועוד', () => search('radio'), true), tile('Audius', 'חיפוש שירים', () => search('audius'), true), tile('Jamendo', 'אמנים עצמאיים', () => search('jamendo'), true), tile('hearthis.at', 'סטים ו-DJ', () => search('hearthis'), true), tile('הופעות חיות', 'הקלטות של להקות', () => search('concerts'), true), tile('מוזיקה קלאסית', 'Wikimedia Commons', () => search('classical'), true), tile('Internet Archive', 'אלבומים חופשיים', () => search('archive'), true)),
     mk('h3', {}, 'אפליקציות מוזיקה ', mk('small', {}, canTab ? 'דרך לשונית בדפדפן' : 'האקולייזר משפיע עליהן רק במחשב')),
     mk('div', { className: 'tiles' }, ...TABS.map(([n, u]) => tile(n, canTab ? 'חיבור הלשונית' : 'רק במחשב', () => service(n, u)))));
 }
 function search(id, q = '') {
   const c = CAT[id], input = mk('input', { type: 'search', placeholder: c.hint, value: q, 'aria-label': 'חיפוש ב-' + c.name, enterkeyhint: 'search' }), hits = mk('div', { className: 'hits' }), title = mk('h3', {}, q ? 'תוצאות' : c.first);
   screen(c.name, open, mk('form', { className: 'find', onsubmit: e => { e.preventDefault(); input.blur(); search(id, input.value.trim()); } }, input, mk('button', { className: 'btn primary' }, 'חיפוש')), title, hits);
-  fill(hits, () => c.find(q), (songs, i) => songs[i].album ? album(id, songs[i], q) : pick(songs, i), c.wait);
+  fill(hits, () => c.find(q), (songs, i) => songs[i].album ? album(id, songs[i], q) : pick(songs, i), c.wait, c.none && q && (() => c.none(q)));
 }
 function album(id, a, q) { const hits = mk('div', { className: 'hits' }); screen(a.name, () => search(id, q), hits); fill(hits, () => CAT[id].songs(a), pick); }
 function pick(songs, i) { close(); window.eqHost.remote(songs, i); }
-async function fill(hits, load, tap, wait) {
+async function fill(hits, load, tap, wait, none) {
   const me = run; hits.replaceChildren(mk('p', {}, wait || 'טוען…'));
   try {
     const songs = await load(); if (me !== run) return;
-    if (!songs.length) { hits.replaceChildren(mk('p', {}, 'לא נמצא כלום. נסו מילה אחרת, אפשר גם באנגלית.')); return; }
+    if (!songs.length) { hits.replaceChildren(...none ? none() : [mk('p', {}, 'לא נמצא כלום. נסו מילה אחרת, אפשר גם באנגלית.')]); return; }
     hits.replaceChildren(...songs.map((s, i) => { const pic = s.img ? mk('img', { src: s.img, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(mk('i')) }) : mk('i');
       return mk('button', { onclick: () => tap(songs, i) }, pic, mk('span', {}, mk('b', {}, s.name), mk('small', {}, s.by || '')), mk('time', {}, s.live ? 'חי' : time(s.dur))); }));
   } catch (_) { if (me === run) hits.replaceChildren(mk('p', {}, 'החיפוש לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.')); }
@@ -97,8 +122,8 @@ async function fill(hits, load, tap, wait) {
 function service(name, url) {
   if (!canTab) {
     screen(name, open, mk('p', {}, `${name} לא נותנת לאתרים אחרים לגעת בסאונד שלה, ובטלפון גם אי אפשר לחבר אפליקציה אחת לאחרת. לכן האקולייזר לא יכול להשפיע עליה כאן.`),
-      mk('p', {}, 'במחשב זה אפשרי: פתחו את האתר הזה ב-Chrome או ב-Edge, ומשם אפשר לחבר את הלשונית של ' + name + '.'), mk('p', {}, 'בטלפון אפשר לשמוע להיטים ברדיו החי, לחפש שיר ב-Audius, או לפתוח קובץ שיר שיש לכם.'),
-      mk('div', { className: 'acts' }, mk('button', { className: 'btn primary', onclick: () => search('radio') }, 'רדיו חי'), mk('button', { className: 'btn', onclick: () => search('audius') }, 'חיפוש ב-Audius'), mk('button', { className: 'btn', onclick: () => { close(); window.eqHost.files(); } }, 'קובץ מהמכשיר')));
+      mk('p', {}, 'במחשב זה אפשרי: פתחו את האתר הזה ב-Chrome או ב-Edge, ומשם אפשר לחבר את הלשונית של ' + name + '.'), mk('p', {}, 'בטלפון אפשר לשמוע תחנה של אמן מפורסם, להיטים ברדיו החי, או קובץ שיר שיש לכם.'),
+      mk('div', { className: 'acts' }, mk('button', { className: 'btn primary', onclick: () => search('artists') }, 'אמנים מפורסמים'), mk('button', { className: 'btn', onclick: () => search('radio') }, 'רדיו חי'), mk('button', { className: 'btn', onclick: () => { close(); window.eqHost.files(); } }, 'קובץ מהמכשיר')));
     return;
   }
   screen(name, open, mk('ol', { className: 'steps' }, mk('li', {}, `פתחו את ${name} בלשונית חדשה והפעילו שיר.`), mk('li', {}, 'חזרו לכאן ולחצו על "חיבור הסאונד".'), mk('li', {}, `בחלון של הדפדפן בחרו את הלשונית של ${name}, ודאו ששיתוף השמע של הלשונית מופעל, ואשרו.`)),
